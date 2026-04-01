@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Faculty Explorer</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-gray-900 text-white p-6">
+
+<h2 class="text-3xl font-bold mb-4 flex justify-between items-center">
+  📁 Faculty Explorer
+  <a href="https://drive.google.com/drive/folders/1AxdFB-qHNSBP8r3LIlTexfwBS0OHJtlG" target="_blank"
+     class="bg-green-400 px-3 py-1 rounded hover:bg-green-300">Go to Drive</a>
+</h2>
+
+<input type="text" id="searchInput" placeholder="Search files..."
+class="p-2 text-black rounded mb-4 w-full" oninput="searchFiles()">
+
+<div id="loading" class="space-y-3">
+  <div class="h-6 bg-gray-700 rounded animate-pulse"></div>
+  <div class="h-6 bg-gray-700 rounded animate-pulse"></div>
+  <div class="h-6 bg-gray-700 rounded animate-pulse"></div>
+</div>
+
+<div id="explorer" class="space-y-2 hidden"></div>
+<h1 id="noData" class="hidden text-center text-3xl mt-10">No file found</h1>
+
+<script>
+const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyYVRtKKsErZNFghDKhz25oamoGg_UcG0IgI8xhghOqKX3FcTHLeodcbDejySwZbcpV/exec";
+let fullData = [];
+
+/* LOAD */
+async function loadFiles() {
+  document.getElementById("loading").classList.remove("hidden");
+  document.getElementById("explorer").classList.add("hidden");
+
+  try {
+    const res = await fetch(WEB_APP_URL);
+    const data = await res.json();
+    fullData = data;
+    showNestedExplorer();
+  } catch (err) {
+    document.getElementById("explorer").innerHTML =
+      "<p class='text-red-400 text-center'>Failed to load data</p>";
+  }
+
+  document.getElementById("loading").classList.add("hidden");
+  document.getElementById("explorer").classList.remove("hidden");
+}
+
+/* CREATE FOLDER */
+function createFolder(name) {
+  const div = document.createElement("div");
+  div.className = "ml-4 mt-2";
+
+  const header = document.createElement("div");
+  header.className = "cursor-pointer font-semibold hover:text-yellow-400";
+  header.innerText = "📁 " + name;
+
+  const content = document.createElement("div");
+  content.className = "ml-4 mt-1 hidden";
+
+  header.onclick = () => content.classList.toggle("hidden");
+
+  div.appendChild(header);
+  div.appendChild(content);
+  return div;
+}
+
+/* SHOW DATA */
+function showNestedExplorer(searchTerm = "") {
+  const container = document.getElementById("explorer");
+  container.innerHTML = "";
+
+  const term = searchTerm.toLowerCase();
+  let found = false;
+
+  const structure = {};
+
+  fullData.forEach(ev => {
+    if (!structure[ev.dept]) structure[ev.dept] = {};
+    if (!structure[ev.dept][ev.year]) structure[ev.dept][ev.year] = {};
+    if (!structure[ev.dept][ev.year][ev.month]) structure[ev.dept][ev.year][ev.month] = {};
+    if (!structure[ev.dept][ev.year][ev.month][ev.event]) {
+      structure[ev.dept][ev.year][ev.month][ev.event] = [];
+    }
+
+    ev.files.forEach(f => {
+      structure[ev.dept][ev.year][ev.month][ev.event].push(f);
+    });
+  });
+
+  Object.keys(structure).forEach(dept => {
+    const deptDiv = createFolder(dept);
+    container.appendChild(deptDiv);
+
+    Object.keys(structure[dept]).forEach(year => {
+      const yearDiv = createFolder(year);
+      deptDiv.children[1].appendChild(yearDiv);
+
+      Object.keys(structure[dept][year]).forEach(month => {
+        const monthDiv = createFolder(month);
+        yearDiv.children[1].appendChild(monthDiv);
+
+        Object.keys(structure[dept][year][month]).forEach(event => {
+          const eventDiv = createFolder(event);
+          monthDiv.children[1].appendChild(eventDiv);
+
+          const files = structure[dept][year][month][event];
+
+          const imageContainer = document.createElement("div");
+          imageContainer.className = "grid grid-cols-2 md:grid-cols-4 gap-4 mt-2";
+
+          const pdfContainer = document.createElement("div");
+
+          files.forEach(f => {
+
+            if (searchTerm && !f.name.toLowerCase().includes(term)) return;
+
+            found = true;
+
+            const fileDiv = document.createElement("div");
+
+            // IMAGE
+            if (f.type.includes("image")) {
+              fileDiv.innerHTML = `
+              <div class="flex flex-col items-center">
+                <img src="${f.url}" class="w-full h-40 object-cover rounded-lg shadow-md">
+                <p class="text-sm mt-1">${f.name}</p>
+
+                <div class="mt-2 flex gap-2 flex-wrap">
+                  <button onclick='renameFile("${f.name}")' class="bg-yellow-500 px-2 py-1 rounded">Rename</button>
+                  <button onclick='deleteFile("${f.id}")' class="bg-red-500 px-2 py-1 rounded">Delete</button>
+                  <a href="${f.url}" target="_blank" class="bg-green-500 px-2 py-1 rounded">Open</a>
+                </div>
+              </div>`;
+              imageContainer.appendChild(fileDiv);
+            }
+
+            // PDF
+            else if (f.type.includes("pdf")) {
+              fileDiv.className = "flex justify-between mt-2";
+
+              fileDiv.innerHTML = `
+                <span>📄 ${f.name} (${f.date})</span>
+                <div>
+                  <a href="${f.url}" target="_blank" class="bg-blue-500 px-2 py-1 rounded">Open</a>
+                  <button onclick='renameFile("${f.name}")' class="bg-yellow-500 px-2 py-1 rounded">Rename</button>
+                  <button onclick='deleteFile("${f.id}")' class="bg-red-500 px-2 py-1 rounded">Delete</button>
+                </div>`;
+              pdfContainer.appendChild(fileDiv);
+            }
+
+          });
+
+          eventDiv.children[1].appendChild(pdfContainer);
+          eventDiv.children[1].appendChild(imageContainer);
+        });
+      });
+    });
+  });
+
+  document.getElementById("noData").classList.toggle("hidden", found);
+}
+
+/* DELETE (FIXED) */
+function deleteFile(id){
+  if(confirm("Delete this file?")){
+    fetch(WEB_APP_URL,{
+      method:"POST",
+      body: JSON.stringify({ action:"delete", id:id })
+    }).then(()=>loadFiles());
+  }
+}
+
+/* RENAME */
+function renameFile(name){
+  const newName = prompt("Enter new name:");
+  if(newName){
+    fetch(WEB_APP_URL,{
+      method:"POST",
+      body: JSON.stringify({ action:"rename", oldName:name, newName:newName })
+    }).then(()=>loadFiles());
+  }
+}
+
+/* SEARCH */
+function searchFiles(){
+  const term = document.getElementById("searchInput").value;
+  showNestedExplorer(term);
+}
+
+/* INIT */
+window.onload = loadFiles;
+</script>
+
+</body>
+</html>
